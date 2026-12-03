@@ -1,3 +1,8 @@
+import os
+from dotenv import load_dotenv
+from langchain_postgres import PGVector
+from providers import get_collection_name, get_embeddings
+
 PROMPT_TEMPLATE = """
 CONTEXTO:
 {contexto}
@@ -25,5 +30,52 @@ PERGUNTA DO USUÁRIO:
 RESPONDA A "PERGUNTA DO USUÁRIO"
 """
 
-def search_prompt(question=None):
-    pass
+def initStore():
+  load_dotenv()
+  database_url = os.getenv("DATABASE_URL")
+  collection_name = get_collection_name()
+  
+  store = None
+  embeddings = get_embeddings()
+  
+  try:
+      store = PGVector(
+          embeddings=embeddings,
+          collection_name=collection_name,
+          connection=database_url,
+          use_jsonb=True,
+      )
+      return store
+  except Exception as e:
+      print(f" Erro ao conectar ao banco vetorial: {e}")
+      raise e
+
+def search_prompt(question):
+  store = initStore()
+  if not store:
+    raise Exception("Banco vetorial não inicializado")
+  try:
+    busca = store.similarity_search_with_score(question, k=10)
+    
+    docs = []
+    for document, score in busca:
+        docs.append({
+            'content': document.page_content, 
+            'metadata': document.metadata,    
+            'score': score                    
+        })
+    
+    if not docs:
+      return "Não tenho informações necessárias para responder sua pergunta."
+        
+    context = "\n\n".join([doc['content'] for doc in docs])
+    
+    full_prompt = PROMPT_TEMPLATE.format(
+        contexto=context,
+        pergunta=question
+    )
+    
+    return full_prompt
+  except Exception as e:
+        print(f" Erro ao buscar: {e}")
+        return "Erro"
